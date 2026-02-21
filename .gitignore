@@ -1,0 +1,35 @@
+*
+
+# >-----< INCLUDES >-----< #
+
+# [+]: Git files
+!.gitignore
+
+# [+]: Repo files
+!LICENSE.md
+!README.md
+
+# [+]: Source files
+!source/
+!source/**
+
+# [+]: Data files
+!data/
+!data/**
+
+# [+]: Doc files
+!docs/
+!docs/**
+
+# [+]: Config files
+!.editorconfig
+
+# >-----< EXCLUDES >-----< #
+
+# [-]: Cache files
+source/__pycache__/
+source/**/__pycache__/
+
+# [-]: macOS files
+.DS_Store
+**/.DS_Store

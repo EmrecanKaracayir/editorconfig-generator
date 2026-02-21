@@ -1,0 +1,4 @@
+name = "All files"
+description = "Rules that apply to all files"
+filter = "*"
+order = 1

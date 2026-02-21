@@ -1,0 +1,3 @@
+name = "Base"
+description = "EditorConfig standard rules that apply to python files"
+order = 1

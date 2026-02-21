@@ -1,0 +1,3 @@
+name = "Spelling Issues"
+description = "Reports typos in various contexts"
+order = 14

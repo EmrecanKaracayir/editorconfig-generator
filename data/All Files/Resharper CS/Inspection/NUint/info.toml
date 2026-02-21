@@ -1,0 +1,3 @@
+name = "NUnit"
+description = "Reports issues related to NUnit tests"
+order = 9

@@ -1,0 +1,3 @@
+name = "Potential Code Quality Issues"
+description = "Reports critical issues (code smells)"
+order = 10

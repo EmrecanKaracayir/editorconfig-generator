@@ -1,0 +1,3 @@
+name = "Python Files"
+description = "Rules that apply to Python files"
+filter = "*.py"

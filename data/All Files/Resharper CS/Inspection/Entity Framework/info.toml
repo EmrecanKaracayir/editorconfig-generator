@@ -1,0 +1,3 @@
+name = "Entity Framework"
+description = "Reports misuse of types and members from Entity Framework"
+order = 5

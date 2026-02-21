@@ -1,0 +1,3 @@
+name = "Syntax Style"
+description = "Reports violations of code syntax styles"
+order = 15

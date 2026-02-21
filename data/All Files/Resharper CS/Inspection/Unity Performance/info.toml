@@ -1,0 +1,3 @@
+name = "Unity Performance"
+description = "Reports computationally inefficient patterns in Unity projects"
+order = 18

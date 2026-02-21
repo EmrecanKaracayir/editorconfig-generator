@@ -1,0 +1,3 @@
+name = "Unity Burst Compiler Warnings"
+description = "Reports warnings of the Unity Burst Compiler"
+order = 17

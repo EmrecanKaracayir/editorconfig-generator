@@ -1,0 +1,3 @@
+name = "Constraints Violations"
+description = "Reports violations related to symbol attributes"
+order = 4

@@ -1,0 +1,3 @@
+name = "Compiler Warnings"
+description = "Reports compiler warnings"
+order = 4

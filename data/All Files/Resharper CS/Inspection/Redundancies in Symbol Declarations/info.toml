@@ -1,0 +1,3 @@
+name = "Redundancies in Symbol Declarations"
+description = "Reports empty and unused symbol declarations"
+order = 12

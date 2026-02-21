@@ -1,0 +1,3 @@
+name = "Grammar Issues"
+description = "Reports grammar issues in string literals and documentation comments"
+order = 7

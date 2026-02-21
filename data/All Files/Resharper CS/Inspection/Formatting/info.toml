@@ -1,0 +1,3 @@
+name = "Formatting"
+description = "Reports code formatting problems"
+order = 6

@@ -1,0 +1,3 @@
+name = "Language Usage Opportunities"
+description = "Reports syntax of outdated language versions"
+order = 8
