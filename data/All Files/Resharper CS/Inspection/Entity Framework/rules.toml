@@ -1,8 +1,0 @@
-resharper_entity_framework_client_side_db_function_call_highlighting = "error"
-resharper_entity_framework_unsupported_server_side_function_call_highlighting = "error"
-resharper_entity_framework_n_plus_one_usage_highlighting = "error"
-resharper_entity_framework_n_plus_one_query_highlighting = "error"
-resharper_entity_framework_model_validation_unlimited_string_length_highlighting = "error"
-resharper_entity_framework_n_plus_one_incomplete_data_query_highlighting = "error"
-resharper_entity_framework_model_validation_circular_dependency_highlighting = "error"
-resharper_entity_framework_n_plus_one_incomplete_data_usage_highlighting = "error"

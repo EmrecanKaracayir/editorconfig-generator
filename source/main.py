@@ -3,9 +3,9 @@
 """
 Interactive .editorconfig generator.
 
-Reads a hierarchical set of scopes and rules from TOML files under the
-`data/` directory, lets the user pick which ones to include, and writes
-the resulting `.editorconfig` file to disk.
+Reads a hierarchical set of scopes and configs from TOML metadata files and
+raw `.config` content files under the `data/` directory, lets the user pick
+which ones to include, and writes the resulting `.editorconfig` file to disk.
 
 Usage:
     python main.py [-o OUTPUT]
@@ -27,7 +27,7 @@ from pathlib import Path
 
 class State(Enum):
     """
-    Selection state of a scope or rule node.
+    Selection state of a scope or config node.
 
     Values:
         PENDING:    Not yet visited by the user.
@@ -50,7 +50,7 @@ class Scope:
         description: Short explanation of what this scope covers.
         filter:      Glob pattern used as the EditorConfig section header.
         order:       Optional ordering hint for output (lower comes first).
-        rules:       Nested rules that belong to this scope.
+        configs:     Nested configs that belong to this scope.
         state:       Current selection state.
     """
 
@@ -59,27 +59,28 @@ class Scope:
     filter: str
     order: int | None = None
 
-    rules: list[Rule] = field(default_factory=list)
+    configs: list[Config] = field(default_factory=list)
     state: State = State.PENDING
 
 
 @dataclass
-class Rule:
+class Config:
     """
-    A rule (or rule group) that lives under a scope or another rule.
+    A config (or config group) that lives under a scope or another config.
 
     Attributes:
-        parent:       The owning `Scope` or parent `Rule`.
+        parent:       The owning `Scope` or parent `Config`.
         name:         Human-readable name shown during selection.
-        description:  Short explanation of what this rule covers.
+        description:  Short explanation of what this config covers.
         level:        Nesting depth (1 = direct child of scope).
         order:        Optional ordering hint for output (lower comes first).
-        content_path: Path to the `rules.toml` file with key-value pairs,
-                      or `None` when the rule is only a grouping container.
-        subrules:     Recursively nested child rules.
+        content_path: Path to the `config.txt` file with key-value pairs,
+                      or `None` when the config is only a grouping container.
+        subconfigs:   Recursively nested child configs.
+        state:        Current selection state.
     """
 
-    parent: Scope | Rule
+    parent: Scope | Config
 
     name: str
     description: str
@@ -87,7 +88,7 @@ class Rule:
     order: int | None = None
     content_path: Path | None = None
 
-    subrules: list[Rule] = field(default_factory=list)
+    subconfigs: list[Config] = field(default_factory=list)
     state: State = State.PENDING
 
 
@@ -108,7 +109,7 @@ def _load_data(data_dir: Path) -> list[Scope]:
         data_dir: Root directory that contains scope sub-directories.
 
     Returns:
-        A list of fully populated `Scope` objects (with nested rules).
+        A list of fully populated `Scope` objects (with nested configs).
     """
 
     scopes: list[Scope] = []
@@ -131,56 +132,56 @@ def _load_data(data_dir: Path) -> list[Scope]:
             filter=scope_info["filter"],
             order=scope_info.get("order"),
         )
-        scope.rules = _load_rules(scope_dir, scope)
+        scope.configs = _load_configs(scope_dir, scope)
         scopes.append(scope)
 
     return scopes
 
 
-def _load_rules(parent_dir: Path, parent: Scope | Rule, level: int = 1) -> list[Rule]:
+def _load_configs(parent_dir: Path, parent: Scope | Config, level: int = 1) -> list[Config]:
     """
-    Recursively load rules from sub-directories of *parent_dir*.
+    Recursively load configs from sub-directories of *parent_dir*.
 
-    A rule directory must contain an `info.toml`. It may optionally contain
-    a `rules.toml` with the actual EditorConfig key-value pairs, and further
-    sub-directories that represent nested rule groups.
+    A config directory must contain an `info.toml`. It may optionally contain
+    a `config.txt` file with the actual EditorConfig key-value pairs, and further
+    sub-directories that represent nested config groups.
 
     Args:
         parent_dir: Directory whose children to scan.
-        parent:     The owning `Scope` or parent `Rule`.
+        parent:     The owning `Scope` or parent `Config`.
         level:      Current nesting depth (starts at 1).
 
     Returns:
-        A list of `Rule` objects, each with its own sub-rules populated.
+        A list of `Config` objects, each with its own subconfigs populated.
     """
 
-    rules: list[Rule] = []
+    configs: list[Config] = []
 
-    for rule_dir in sorted(parent_dir.iterdir(), key=lambda d: d.name):
-        if not rule_dir.is_dir():
+    for config_dir in sorted(parent_dir.iterdir(), key=lambda d: d.name):
+        if not config_dir.is_dir():
             continue
 
-        rule_info_file = rule_dir / "info.toml"
-        if not rule_info_file.exists():
-            print(f"[!]: Missing rule info for {rule_dir.name}, skipping...")
+        config_info_file = config_dir / "info.toml"
+        if not config_info_file.exists():
+            print(f"[!]: Missing config info for {config_dir.name}, skipping...")
             continue
 
-        with open(rule_info_file, "rb") as f:
-            rule_info = tomllib.load(f)
+        with open(config_info_file, "rb") as f:
+            config_info = tomllib.load(f)
 
-        rules_toml = rule_dir / "rules.toml"
-        rule = Rule(
+        config_file = config_dir / "config.txt"
+        config = Config(
             parent=parent,
-            name=rule_info["name"],
-            description=rule_info["description"],
+            name=config_info["name"],
+            description=config_info["description"],
             level=level,
-            order=rule_info.get("order"),
-            content_path=rules_toml if rules_toml.exists() else None,
+            order=config_info.get("order"),
+            content_path=config_file if config_file.exists() else None,
         )
-        rule.subrules = _load_rules(rule_dir, rule, level=level + 1)
-        rules.append(rule)
+        config.subconfigs = _load_configs(config_dir, config, level=level + 1)
+        configs.append(config)
 
-    return rules
+    return configs
 
 
 # +--------------------------------------------------------------------------+ #
@@ -190,7 +191,7 @@ def _load_rules(parent_dir: Path, parent: Scope | Rule, level: int = 1) -> list[
 _HEADER_WIDTH = 50
 
 
-def _compute_marker(node: Scope | Rule, is_active: bool = False) -> str:
+def _compute_marker(node: Scope | Config, is_active: bool = False) -> str:
     """
     Return the single-character display marker for a node.
 
@@ -202,7 +203,7 @@ def _compute_marker(node: Scope | Rule, is_active: bool = False) -> str:
         `?` - not yet visited.
 
     Args:
-        node:      The scope or rule to inspect.
+        node:      The scope or config to inspect.
         is_active: Whether this node is the one currently being edited.
 
     Returns:
@@ -219,22 +220,22 @@ def _compute_marker(node: Scope | Rule, is_active: bool = False) -> str:
         return "-"
 
     # State is SELECTED — check children for partial selection
-    children = node.rules if isinstance(node, Scope) else node.subrules
+    children = node.configs if isinstance(node, Scope) else node.subconfigs
     if children and _has_any_deselected(children):
         return "#"
 
     return "+"
 
 
-def _has_any_deselected(rules: list[Rule]) -> bool:
+def _has_any_deselected(configs: list[Config]) -> bool:
     """
-    Recursively check if any rule in the tree is deselected.
+    Recursively check if any config in the tree is deselected.
     """
 
-    for rule in rules:
-        if rule.state == State.DESELECTED:
+    for config in configs:
+        if config.state == State.DESELECTED:
             return True
-        if rule.subrules and _has_any_deselected(rule.subrules):
+        if config.subconfigs and _has_any_deselected(config.subconfigs):
             return True
 
     return False
@@ -276,11 +277,11 @@ def _format_header(path_segments: list[str]) -> str:
 def _render_tree(
     scopes: list[Scope],
     active_scope: Scope | None = None,
-    active_rule: Rule | None = None,
-    selectable_items: list[Scope] | list[Rule] | None = None,
+    active_config: Config | None = None,
+    selectable_items: list[Scope] | list[Config] | None = None,
 ) -> None:
     """
-    Print the full scope/rule tree with status markers.
+    Print the full scope/config tree with status markers.
 
     Selectable items (children of the active node) are numbered. All other
     nodes show only their marker and name.
@@ -288,8 +289,8 @@ def _render_tree(
     Args:
         scopes:           All scopes in the data set.
         active_scope:     The scope currently being edited (shown as `*`).
-        active_rule:      The rule whose children are being selected.
-        selectable_items: The items currently up for selection (scopes or rules).
+        active_config:    The config whose children are being selected.
+        selectable_items: The items currently up for selection (scopes or configs).
     """
 
     selectable_set = set(id(r) for r in selectable_items) if selectable_items else set()
@@ -304,7 +305,7 @@ def _render_tree(
     idx_width = len(str(max_idx))
 
     for scope in scopes:
-        is_active = scope is active_scope and active_rule is None
+        is_active = scope is active_scope and active_config is None
         marker = _compute_marker(scope, is_active=is_active)
 
         if id(scope) in selectable_set:
@@ -314,11 +315,11 @@ def _render_tree(
             print(f"({marker}) {scope.name}")
 
         # Only show children if they've been visited or are currently selectable
-        if _should_render_children(scope.rules, selectable_set):
-            _render_rules(
-                scope.rules,
+        if _should_render_children(scope.configs, selectable_set):
+            _render_configs(
+                scope.configs,
                 indent="    ",
-                active_rule=active_rule,
+                active_config=active_config,
                 selectable_set=selectable_set,
                 selectable_idx=selectable_idx,
                 idx_width=idx_width,
@@ -326,7 +327,7 @@ def _render_tree(
 
 
 def _should_render_children(
-    children: list[Rule],
+    children: list[Config],
     selectable_set: set[int],
 ) -> bool:
     """
@@ -336,7 +337,7 @@ def _should_render_children(
     PENDING) or if any of them are in the current selectable set.
 
     Args:
-        children:       The list of child rules.
+        children:       The list of child configs.
         selectable_set: Set of `id(item)` for currently selectable items.
 
     Returns:
@@ -355,44 +356,44 @@ def _should_render_children(
     return False
 
 
-def _render_rules(
-    rules: list[Rule],
+def _render_configs(
+    configs: list[Config],
     indent: str,
-    active_rule: Rule | None,
+    active_config: Config | None,
     selectable_set: set[int],
     selectable_idx: dict[int, int],
     idx_width: int,
 ) -> None:
     """
-    Recursively render rule nodes with indentation.
+    Recursively render config nodes with indentation.
 
-    Only expands into subrules if they have been visited or are
+    Only expands into subconfigs if they have been visited or are
     currently selectable.
 
     Args:
-        rules:          Rules to render at this level.
+        configs:        Configs to render at this level.
         indent:         Current indentation string.
-        active_rule:    The rule whose children are being selected.
-        selectable_set: Set of `id(rule)` for items that should be numbered.
-        selectable_idx: Mapping of `id(rule)` -> 1-based display index.
+        active_config:  The config whose children are being selected.
+        selectable_set: Set of `id(config)` for items that should be numbered.
+        selectable_idx: Mapping of `id(config)` -> 1-based display index.
         idx_width:      Fixed width for index padding.
     """
 
-    for rule in rules:
-        is_active = rule is active_rule
-        marker = _compute_marker(rule, is_active=is_active)
+    for config in configs:
+        is_active = config is active_config
+        marker = _compute_marker(config, is_active=is_active)
 
-        if id(rule) in selectable_set:
-            idx = selectable_idx[id(rule)]
-            print(f"{indent}{str(idx).rjust(idx_width)}. ({marker}) {rule.name}")
+        if id(config) in selectable_set:
+            idx = selectable_idx[id(config)]
+            print(f"{indent}{str(idx).rjust(idx_width)}. ({marker}) {config.name}")
         else:
-            print(f"{indent}({marker}) {rule.name}")
+            print(f"{indent}({marker}) {config.name}")
 
-        if _should_render_children(rule.subrules, selectable_set):
-            _render_rules(
-                rule.subrules,
+        if _should_render_children(config.subconfigs, selectable_set):
+            _render_configs(
+                config.subconfigs,
                 indent=indent + "    ",
-                active_rule=active_rule,
+                active_config=active_config,
                 selectable_set=selectable_set,
                 selectable_idx=selectable_idx,
                 idx_width=idx_width,
@@ -418,23 +419,23 @@ def _print_help() -> None:
     print()
 
 
-def _print_item_info(item: Scope | Rule, index: int) -> None:
+def _print_item_info(item: Scope | Config, index: int) -> None:
     """
-    Print detailed info about a scope or rule.
+    Print detailed info about a scope or config.
 
     Args:
-        item:  The scope or rule to describe.
+        item:  The scope or config to describe.
         index: 1-based display index.
     """
 
     if isinstance(item, Scope):
         type_label = "Scope"
     elif item.content_path:
-        type_label = "Rules"
-    elif item.content_path and item.subrules:
-        type_label = "Rules + Rules Group"
+        type_label = "Config"
+    elif item.content_path and item.subconfigs:
+        type_label = "Config + Group"
     else:
-        type_label = "Rules Group"
+        type_label = "Group"
 
     order_str = str(item.order) if item.order is not None else "N/A"
 
@@ -447,7 +448,7 @@ def _print_item_info(item: Scope | Rule, index: int) -> None:
     print()
 
 
-def _finalize_pending(items: list[Scope] | list[Rule]) -> None:
+def _finalize_pending(items: list[Scope] | list[Config]) -> None:
     """
     Set any remaining PENDING items to DESELECTED.
 
@@ -465,11 +466,11 @@ def _finalize_pending(items: list[Scope] | list[Rule]) -> None:
 
 def _selection_loop(
     scopes: list[Scope],
-    items: list[Scope] | list[Rule],
+    items: list[Scope] | list[Config],
     path_segments: list[str],
     kind: str,
     active_scope: Scope | None = None,
-    active_rule: Rule | None = None,
+    active_config: Config | None = None,
 ) -> None:
     """
     Run the interactive toggle-selection loop for a list of items.
@@ -483,9 +484,9 @@ def _selection_loop(
         scopes:        All top-level scopes (for full tree rendering).
         items:         The items being selected at this level.
         path_segments: Breadcrumb path segments for the header.
-        kind:          Either `"scopes"` or `"rules"` for the prompt text.
+        kind:          Either `"scopes"` or `"configs"` for the prompt text.
         active_scope:  The scope currently being drilled into.
-        active_rule:   The rule whose children are being selected.
+        active_config: The config whose children are being selected.
     """
 
     if not items:
@@ -505,7 +506,7 @@ def _selection_loop(
         _render_tree(
             scopes,
             active_scope=active_scope,
-            active_rule=active_rule,
+            active_config=active_config,
             selectable_items=items,
         )
 
@@ -575,22 +576,22 @@ def _selection_loop(
         if item.state != State.SELECTED:
             continue
 
-        if isinstance(item, Scope) and item.rules:
+        if isinstance(item, Scope) and item.configs:
             _selection_loop(
                 scopes=scopes,
-                items=item.rules,
+                items=item.configs,
                 path_segments=[item.name],
-                kind="rules",
+                kind="configs",
                 active_scope=item,
             )
-        elif isinstance(item, Rule) and item.subrules:
+        elif isinstance(item, Config) and item.subconfigs:
             _selection_loop(
                 scopes=scopes,
-                items=item.subrules,
+                items=item.subconfigs,
                 path_segments=path_segments + [item.name],
-                kind="rules",
+                kind="configs",
                 active_scope=active_scope,
-                active_rule=item,
+                active_config=item,
             )
 
 
@@ -616,10 +617,10 @@ def _prompt_root() -> bool:
 
 def _prompt_selection(data: list[Scope]) -> None:
     """
-    Interactively select scopes and their rules using a toggle UI.
+    Interactively select scopes and their configs using a toggle UI.
 
     Scopes are presented first. After the user confirms, each selected
-    scope's rules are presented for selection, recursing into sub-rules.
+    scope's configs are presented for selection, recursing into subconfigs.
 
     Args:
         data: The full list of scopes.
@@ -653,16 +654,16 @@ def _fmt_scope_separator() -> str:
 
 def _fmt_level1_separator(name: str) -> list[str]:
     """
-    Build the three-line banner placed before a level-1 rule.
+    Build the three-line banner placed before a level-1 config.
 
     Example:
         # +---...---+ #
-        # | ::::: NAME RULES ::::: | #
+        # | ::::: NAME CONFIGS ::::: | #
         # +---...---+ #
     """
 
     bar = "# +" + "-" * (_OUTPUT_LINE_WIDTH - 6) + "+ #"
-    label = name.upper() + " RULES"
+    label = name.upper() + " CONFIGS"
     inner_width = _OUTPUT_LINE_WIDTH - 8  # 4 for "# | " + 4 for " | #"
     colons_total = inner_width - len(label) - 2  # 2 for surrounding spaces
     left = colons_total // 2
@@ -673,7 +674,7 @@ def _fmt_level1_separator(name: str) -> list[str]:
 
 def _fmt_level2_separator(name: str) -> str:
     """
-    Build the single separator line placed before a level-2 rule.
+    Build the single separator line placed before a level-2 config.
 
     Example: `# >---< Name >---< #`
     """
@@ -687,7 +688,7 @@ def _fmt_level2_separator(name: str) -> str:
 
 def _fmt_level3_separator(name: str) -> str:
     """
-    Build the simple comment placed before a level-3+ rule.
+    Build the simple comment placed before a level-3+ config.
 
     Example: `# Name`
     """
@@ -695,16 +696,16 @@ def _fmt_level3_separator(name: str) -> str:
     return "# " + name
 
 
-def _align_rule_content(content: str) -> str:
+def _align_config_content(content: str) -> str:
     """
     Align the `=` signs in a block of EditorConfig key-value pairs.
 
     All lines in *content* are padded so that `=` appears at the same
-    column: (longest key length) + 4 spaces.  Lines that contain no `=`
+    column: (longest key length) + 1 space.  Lines that contain no `=`
     are passed through unchanged.
 
     Args:
-        content: Raw text from a single `rules.toml` file.
+        content: Raw text from a single `config.txt` file.
 
     Returns:
         The content with `=` signs aligned.
@@ -717,7 +718,9 @@ def _align_rule_content(content: str) -> str:
     for line in raw_lines:
         before, sep, after = line.partition("=")
         if sep:
-            parsed.append((before.rstrip(), after.lstrip()))
+            key = before.rstrip()
+            value = after.lstrip()
+            parsed.append((key, value))
         else:
             parsed.append(line)
 
@@ -741,7 +744,7 @@ def _build_structure(is_root: bool, data: list[Scope]) -> list[str]:
     """
     Assemble the final `.editorconfig` content as a list of lines.
 
-    Only scopes and rules with `State.SELECTED` are included. Items
+    Only scopes and configs with `State.SELECTED` are included. Items
     are emitted in their `order` (lowest first); items without an
     explicit order are placed at the end.
 
@@ -769,47 +772,47 @@ def _build_structure(is_root: bool, data: list[Scope]) -> list[str]:
         lines.append(_fmt_scope_separator())
         lines.append("")
         lines.append(f"[{scope.filter}]")
-        _build_rule_lines(lines, scope.rules)
+        _build_config_lines(lines, scope.configs)
 
     return lines
 
 
-def _build_rule_lines(lines: list[str], rules: list[Rule]) -> None:
+def _build_config_lines(lines: list[str], configs: list[Config]) -> None:
     """
-    Append rule content lines into *lines*, recursing into sub-rules.
+    Append config content lines into *lines*, recursing into subconfigs.
 
-    Only rules with `State.SELECTED` are included; all others are skipped.
+    Only configs with `State.SELECTED` are included; all others are skipped.
 
     Args:
-        lines: Accumulator list that is mutated in-place.
-        rules: Rules to render (sorted by `order`).
+        lines:   Accumulator list that is mutated in-place.
+        configs: Configs to render (sorted by `order`).
     """
 
-    for rule in sorted(
-        rules, key=lambda r: r.order if r.order is not None else float("inf")
+    for config in sorted(
+        configs, key=lambda c: c.order if c.order is not None else float("inf")
     ):
-        if rule.state != State.SELECTED:
+        if config.state != State.SELECTED:
             continue
 
-        if rule.level == 1:
+        if config.level == 1:
             lines.append("")
-            for separator_line in _fmt_level1_separator(rule.name):
+            for separator_line in _fmt_level1_separator(config.name):
                 lines.append(separator_line)
-            if rule.content_path:
+            if config.content_path:
                 lines.append("")
-        elif rule.level == 2:
+        elif config.level == 2:
             lines.append("")
-            lines.append(_fmt_level2_separator(rule.name))
+            lines.append(_fmt_level2_separator(config.name))
         else:
             lines.append("")
-            lines.append(_fmt_level3_separator(rule.name))
+            lines.append(_fmt_level3_separator(config.name))
 
-        if rule.content_path and rule.content_path.exists():
-            content = rule.content_path.read_text().strip()
-            lines.append(_align_rule_content(content))
+        if config.content_path and config.content_path.exists():
+            content = config.content_path.read_text().strip()
+            lines.append(_align_config_content(content))
 
-        if rule.subrules:
-            _build_rule_lines(lines, rule.subrules)
+        if config.subconfigs:
+            _build_config_lines(lines, config.subconfigs)
 
 
 # +--------------------------------------------------------------------------+ #
